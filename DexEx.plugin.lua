@@ -3,9 +3,7 @@
 -- A Roblox Studio plugin for browsing the DataModel in projects you own.
 -- Install: create a Plugin Script in Studio and paste this file's contents.
 
-local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local Selection = game:GetService("Selection")
-local StudioService = game:GetService("StudioService")
 
 local TOOLBAR = plugin:CreateToolbar("DexEx")
 local OPEN_BUTTON = TOOLBAR:CreateButton(
@@ -137,7 +135,7 @@ make("UICorner", {CornerRadius = UDim.new(0, 6)}, treePanel)
 local treeScroll = make("ScrollingFrame", {
 	Name = "Tree",
 	Position = UDim2.fromOffset(4, 4),
-	Size = UDim2.new(1, -8, 1, -8),
+	Size = UDim2.new(1, -38, 1, -8),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 6,
@@ -149,6 +147,40 @@ local treeLayout = make("UIListLayout", {
 	Padding = UDim.new(0, 2),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, treeScroll) :: UIListLayout
+
+local scrollRail = make("Frame", {
+	Name = "ScrollControls",
+	Position = UDim2.new(1, -30, 0, 4),
+	Size = UDim2.new(0, 26, 1, -8),
+	BackgroundTransparency = 1,
+}, treePanel)
+
+local function scrollButton(label: string, y: number): TextButton
+	local button = make("TextButton", {
+		Position = UDim2.new(0, 0, y, 0),
+		Size = UDim2.new(1, 0, 0, 42),
+		BackgroundColor3 = COLORS.panel2,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = label,
+		TextColor3 = COLORS.text,
+		TextSize = 17,
+	}, scrollRail) :: TextButton
+	make("UICorner", {CornerRadius = UDim.new(0, 6)}, button)
+	return button
+end
+
+local scrollUpButton = scrollButton("▲", 0)
+local scrollDownButton = scrollButton("▼", 1)
+scrollDownButton.AnchorPoint = Vector2.new(0, 1)
+
+scrollUpButton.Activated:Connect(function()
+	treeScroll.CanvasPosition = Vector2.new(0, math.max(0, treeScroll.CanvasPosition.Y - 160))
+end)
+scrollDownButton.Activated:Connect(function()
+	local maxY = math.max(0, treeScroll.AbsoluteCanvasSize.Y - treeScroll.AbsoluteSize.Y)
+	treeScroll.CanvasPosition = Vector2.new(0, math.min(maxY, treeScroll.CanvasPosition.Y + 160))
+end)
 
 local propertiesPanel = make("Frame", {
 	Position = UDim2.new(0, 0, 0.57, 5),
@@ -268,7 +300,7 @@ local function selectInstance(target: Instance)
 	end
 end
 
-local function makeRow(target: Instance, depth: number, order: number, filterText: string): boolean
+local function makeRow_REMOVED(target: Instance, depth: number, order: number, filterText: string): boolean
 	local nameMatches = string.find(string.lower(target.Name), filterText, 1, true) ~= nil
 	local classMatches = string.find(string.lower(target.ClassName), filterText, 1, true) ~= nil
 	local matches = filterText == "" or nameMatches or classMatches
@@ -343,84 +375,104 @@ local function rebuildTree()
 	table.clear(rowButtons)
 
 	local query = string.lower(search.Text)
-	local count = 0
-	local function visit(target: Instance, depth: number)
-		if count >= MAX_ROWS then
-			return
-		end
-		count += 1
-		local descendants = target:GetChildren()
-		local ownMatch = query == ""
-			or string.find(string.lower(target.Name), query, 1, true) ~= nil
-			or string.find(string.lower(target.ClassName), query, 1, true) ~= nil
+	local rows = {} :: {{target: Instance, depth: number}}
+	local scanned = 0
 
-		local childHasMatch = false
-		if query ~= "" then
-			for _, child in ipairs(descendants) do
-				local before = count
-				visit(child, depth + 1)
-				if count > before then
-					childHasMatch = true
+	local function collect(target: Instance, depth: number): boolean
+		if scanned >= MAX_ROWS then
+			return false
+		end
+		scanned += 1
+
+		local nameMatches = string.find(string.lower(target.Name), query, 1, true) ~= nil
+		local classMatches = string.find(string.lower(target.ClassName), query, 1, true) ~= nil
+		local ownMatch = query == "" or nameMatches or classMatches
+		local childMatches = false
+		local children = target:GetChildren()
+
+		if query == "" then
+			if ownMatch then
+				table.insert(rows, {target = target, depth = depth})
+			end
+			if expanded[target] then
+				for _, child in ipairs(children) do
+					collect(child, depth + 1)
 				end
+			end
+			return ownMatch
+		end
+
+		local matchingChildren = {}
+		for _, child in ipairs(children) do
+			local before = #rows
+			local childMatchesHere = collect(child, depth + 1)
+			if childMatchesHere then
+				childMatches = true
 			end
 		end
 
-		if ownMatch or childHasMatch then
-			local row = make("Frame", {
-				Size = UDim2.new(1, -4, 0, 25),
-				BackgroundTransparency = 1,
-				LayoutOrder = count,
-			}, treeScroll)
-			local indent = math.min(depth * 13, 130)
-			local hasChildren = #descendants > 0
-			local disclosure = make("TextButton", {
-				Position = UDim2.fromOffset(indent, 0),
-				Size = UDim2.fromOffset(22, 24),
-				BackgroundTransparency = 1,
-				Font = Enum.Font.GothamBold,
-				Text = if hasChildren then (if expanded[target] or query ~= "" then "▾" else "▸") else "·",
-				TextColor3 = COLORS.muted,
-				TextSize = 12,
-			}, row) :: TextButton
-			local button = make("TextButton", {
-				Position = UDim2.fromOffset(indent + 22, 0),
-				Size = UDim2.new(1, -(indent + 24), 1, 0),
-				BackgroundColor3 = if selectedInstance == target then COLORS.accent else COLORS.panel2,
-				BorderSizePixel = 0,
-				Font = Enum.Font.Gotham,
-				Text = target.Name .. "   ·   " .. target.ClassName,
-				TextColor3 = COLORS.text,
-				TextSize = 10,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-			}, row) :: TextButton
-			make("UICorner", {CornerRadius = UDim.new(0, 4)}, button)
-			make("UIPadding", {PaddingLeft = UDim.new(0, 7)}, button)
-			rowButtons[target] = button
-
-			button.Activated:Connect(function()
-				selectInstance(target)
-			end)
-			disclosure.Activated:Connect(function()
-				expanded[target] = not expanded[target]
-				rebuildTree()
-			end)
-
-			if query == "" and expanded[target] then
-				for _, child in ipairs(descendants) do
-					visit(child, depth + 1)
-				end
-			end
+		if ownMatch or childMatches then
+			table.insert(rows, 1, {target = target, depth = depth})
+			return true
 		end
+		return false
 	end
 
-	visit(game, 0)
-	if count >= MAX_ROWS then
+	-- Search builds the matching hierarchy; normal browsing follows expanded branches.
+	collect(game, 0)
+
+	for index, entry in ipairs(rows) do
+		local target = entry.target
+		local depth = entry.depth
+		local children = target:GetChildren()
+		local indent = math.min(depth * 13, 130)
+		local row = make("Frame", {
+			Size = UDim2.new(1, -4, 0, 30),
+			BackgroundTransparency = 1,
+			LayoutOrder = index,
+		}, treeScroll)
+
+		local disclosure = make("TextButton", {
+			Position = UDim2.fromOffset(indent, 0),
+			Size = UDim2.fromOffset(26, 29),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			Text = if #children > 0 then (if expanded[target] or query ~= "" then "▾" else "▸") else "·",
+			TextColor3 = COLORS.muted,
+			TextSize = 14,
+		}, row) :: TextButton
+
+		local button = make("TextButton", {
+			Position = UDim2.fromOffset(indent + 26, 0),
+			Size = UDim2.new(1, -(indent + 28), 1, 0),
+			BackgroundColor3 = if selectedInstance == target then COLORS.accent else COLORS.panel2,
+			BorderSizePixel = 0,
+			Font = Enum.Font.Gotham,
+			Text = target.Name .. "   ·   " .. target.ClassName,
+			TextColor3 = COLORS.text,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, row) :: TextButton
+		make("UICorner", {CornerRadius = UDim.new(0, 5)}, button)
+		make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, button)
+
+		button.Activated:Connect(function()
+			selectInstance(target)
+		end)
+		disclosure.Activated:Connect(function()
+			expanded[target] = not expanded[target]
+			rebuildTree()
+		end)
+		rowButtons[target] = button
+	end
+
+	if scanned >= MAX_ROWS then
 		make("TextLabel", {
-			Size = UDim2.new(1, -8, 0, 28),
+			Size = UDim2.new(1, -8, 0, 30),
 			BackgroundTransparency = 1,
 			Font = Enum.Font.Gotham,
-			Text = "Display limit reached. Use search to narrow the tree.",
+			Text = "Display limit reached. Refine your search.",
 			TextColor3 = COLORS.muted,
 			TextSize = 10,
 		}, treeScroll)
