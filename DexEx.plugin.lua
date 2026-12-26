@@ -305,59 +305,45 @@ local function rebuildTree()
 	table.clear(rowButtons)
 
 	local query = string.lower(search.Text)
-	local rows = {} :: {{target: Instance, depth: number}}
+	local included: {[Instance]: boolean} = {}
 	local scanned = 0
 
-	local function collect(target: Instance, depth: number): boolean
-		if scanned >= MAX_ROWS then
-			return false
-		end
-		scanned += 1
-
-		local nameMatches = string.find(string.lower(target.Name), query, 1, true) ~= nil
-		local classMatches = string.find(string.lower(target.ClassName), query, 1, true) ~= nil
-		local ownMatch = query == "" or nameMatches or classMatches
-		local childMatches = false
-		local children = target:GetChildren()
-
-		if query == "" then
-			if ownMatch then
-				table.insert(rows, {target = target, depth = depth})
+	if query ~= "" then
+		local function markMatches(target: Instance): boolean
+			if scanned >= MAX_ROWS then
+				return false
 			end
-			if expanded[target] then
-				for _, child in ipairs(children) do
-					collect(child, depth + 1)
+			scanned += 1
+			local ownMatch = string.find(string.lower(target.Name), query, 1, true) ~= nil
+				or string.find(string.lower(target.ClassName), query, 1, true) ~= nil
+			local childMatch = false
+			for _, child in ipairs(target:GetChildren()) do
+				if markMatches(child) then
+					childMatch = true
 				end
 			end
-			return ownMatch
+			included[target] = ownMatch or childMatch
+			return included[target]
 		end
-
-		for _, child in ipairs(children) do
-			local childMatchesHere = collect(child, depth + 1)
-			if childMatchesHere then
-				childMatches = true
-			end
-		end
-
-		if ownMatch or childMatches then
-			table.insert(rows, 1, {target = target, depth = depth})
-			return true
-		end
-		return false
+		markMatches(game)
 	end
 
-	-- Search builds the matching hierarchy; normal browsing follows expanded branches.
-	collect(game, 0)
+	local rendered = 0
+	local function render(target: Instance, depth: number)
+		if rendered >= MAX_ROWS then
+			return
+		end
+		if query ~= "" and not included[target] then
+			return
+		end
+		rendered += 1
 
-	for index, entry in ipairs(rows) do
-		local target = entry.target
-		local depth = entry.depth
 		local children = target:GetChildren()
 		local indent = math.min(depth * 13, 130)
 		local row = make("Frame", {
 			Size = UDim2.new(1, -4, 0, 30),
 			BackgroundTransparency = 1,
-			LayoutOrder = index,
+			LayoutOrder = rendered,
 		}, treeScroll)
 
 		local disclosure = make("TextButton", {
@@ -393,9 +379,16 @@ local function rebuildTree()
 			rebuildTree()
 		end)
 		rowButtons[target] = button
+
+		if query ~= "" or expanded[target] then
+			for _, child in ipairs(children) do
+				render(child, depth + 1)
+			end
+		end
 	end
 
-	if scanned >= MAX_ROWS then
+	render(game, 0)
+	if scanned >= MAX_ROWS or rendered >= MAX_ROWS then
 		make("TextLabel", {
 			Size = UDim2.new(1, -8, 0, 30),
 			BackgroundTransparency = 1,
