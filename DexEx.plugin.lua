@@ -300,76 +300,6 @@ local function selectInstance(target: Instance)
 	end
 end
 
-local function makeRow_REMOVED(target: Instance, depth: number, order: number, filterText: string): boolean
-	local nameMatches = string.find(string.lower(target.Name), filterText, 1, true) ~= nil
-	local classMatches = string.find(string.lower(target.ClassName), filterText, 1, true) ~= nil
-	local matches = filterText == "" or nameMatches or classMatches
-	local descendants = target:GetChildren()
-	local descendantMatches = false
-
-	if filterText ~= "" then
-		for _, child in ipairs(descendants) do
-			if makeRow(child, depth + 1, order + 1, filterText) then
-				descendantMatches = true
-			end
-		end
-	end
-
-	if not matches and not descendantMatches then
-		return false
-	end
-
-	local row = make("Frame", {
-		Size = UDim2.new(1, -4, 0, 25),
-		BackgroundTransparency = 1,
-		LayoutOrder = order,
-	}, treeScroll)
-
-	local indent = math.min(depth * 13, 130)
-	local hasChildren = #descendants > 0
-	local disclosure = make("TextButton", {
-		Position = UDim2.fromOffset(indent, 0),
-		Size = UDim2.fromOffset(22, 24),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		Text = if hasChildren then (if expanded[target] or filterText ~= "" then "▾" else "▸") else "·",
-		TextColor3 = COLORS.muted,
-		TextSize = 12,
-	}, row) :: TextButton
-
-	local button = make("TextButton", {
-		Position = UDim2.fromOffset(indent + 22, 0),
-		Size = UDim2.new(1, -(indent + 24), 1, 0),
-		BackgroundColor3 = if selectedInstance == target then COLORS.accent else COLORS.panel2,
-		BorderSizePixel = 0,
-		Font = Enum.Font.Gotham,
-		Text = target.Name .. "   ·   " .. target.ClassName,
-		TextColor3 = COLORS.text,
-		TextSize = 10,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, row) :: TextButton
-	make("UICorner", {CornerRadius = UDim.new(0, 4)}, button)
-	make("UIPadding", {PaddingLeft = UDim.new(0, 7)}, button)
-
-	button.Activated:Connect(function()
-		selectInstance(target)
-	end)
-
-	disclosure.Activated:Connect(function()
-		expanded[target] = not expanded[target]
-		if filterText == "" then
-			-- Rebuild from the current query after toggling a branch.
-			task.defer(function()
-				refreshButton:Activate()
-			end)
-		end
-	end)
-
-	rowButtons[target] = button
-	return true
-end
-
 local function rebuildTree()
 	clearGui(treeScroll)
 	table.clear(rowButtons)
@@ -402,9 +332,7 @@ local function rebuildTree()
 			return ownMatch
 		end
 
-		local matchingChildren = {}
 		for _, child in ipairs(children) do
-			local before = #rows
 			local childMatchesHere = collect(child, depth + 1)
 			if childMatchesHere then
 				childMatches = true
